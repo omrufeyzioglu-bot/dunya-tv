@@ -89,6 +89,27 @@ input[type=search],input[type=text]{width:100%;background:var(--panel);border:1p
 .cast{font-size:14px;color:var(--mute)}
 .lnk{display:inline-block;margin:4px 8px 4px 0;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;text-decoration:none;font-size:14px}
 .note{font-size:11px;color:var(--mute);margin-top:30px}
+/* rating wizard */
+#rq{position:fixed;inset:0;z-index:12;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center}
+#rq.show{display:flex}
+.rqp{background:var(--panel);border-top:1px solid var(--line);border-radius:20px 20px 0 0;width:100%;max-width:560px;padding:20px max(18px,env(safe-area-inset-left)) calc(20px + env(safe-area-inset-bottom));max-height:88vh;overflow-y:auto}
+.rqp h4{font-size:21px;margin:4px 0 4px;font-weight:800;text-wrap:balance}
+.rqp .sub{color:var(--mute);font-size:14px;margin:0 0 16px}
+.prog{display:flex;gap:4px;margin-bottom:14px}.prog i{flex:1;height:4px;border-radius:2px;background:var(--line)}.prog i.on{background:var(--acc)}
+.nums{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.nums button{min-height:52px;border-radius:12px;background:var(--bg);border:1px solid var(--line);font-size:18px;font-weight:700}
+.nums button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.opts{display:grid;gap:8px}
+.opts button{min-height:52px;border-radius:12px;background:var(--bg);border:1px solid var(--line);text-align:left;padding:10px 14px;font-size:15px}
+.opts button.on{border-color:var(--acc);color:var(--acc);font-weight:600}
+.rqp .chips .chip{background:var(--bg)}
+.rqnav{display:flex;gap:8px;margin-top:18px}.rqnav .btn{flex:1}
+.myr{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:-6px 0 14px;font-size:14px}
+.myr button{background:none;border:0;color:var(--acc);font-weight:600;min-height:40px}
+.prof{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:0 0 14px;font-size:14px}
+.prof .bars{display:grid;gap:6px;margin-top:8px}
+.prof .bar{display:grid;grid-template-columns:7.5em minmax(0,1fr);align-items:center;gap:8px;font-size:13px}
+.prof .bar span{height:8px;border-radius:4px;background:var(--acc)}
 @media(prefers-reduced-motion:no-preference){.card .post{transition:transform .15s}.card:active .post{transform:scale(.96)}}
 </style>
 </head>
@@ -106,6 +127,7 @@ input[type=search],input[type=text]{width:100%;background:var(--panel);border:1p
  <button data-t="search"><b>⌕</b>Ara</button>
 </nav>
 <div id="sheet" role="dialog" aria-modal="true"><button class="close" id="close" aria-label="Kapat">✕</button><div id="sheetBody"></div></div>
+<div id="rq" role="dialog" aria-modal="true"><div class="rqp" id="rqp"></div></div>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -127,10 +149,11 @@ const S={
   genres:LS.get('genres',[]),  // genre names
   provs:LS.get('provs',[]),    // provider ids
   seenNew:LS.get('seenNew',{}),// k -> date first shown
-  onlyTaste:LS.get('onlyTaste',true)
+  onlyTaste:LS.get('onlyTaste',true),
+  rev:LS.get('rev',{})          // k -> {r, again, rec, moods[], likes[], dis[], date}
 };
 const save=k=>LS.set(k,S[k]);
-let tab='you',genreMap={movie:{},tv:{}},genreName={},cache=new Map(),cur=null;
+let tab='you',genreMap={movie:{},tv:{}},genreName={},genreById={},cache=new Map(),cur=null;
 
 // ---- api ----
 async function api(path,params={}){
@@ -233,31 +256,72 @@ async function taste(first){
   }catch(e){showErr(e)}
 }
 
+// ---- taste model ----
+// TMDB genre ids; movie and tv use partly different ids, so each feeling maps to both
+const MOOD={'Güldürdü':[35],'Heyecanlandırdı':[28,12,10759],'Gerdi':[53,80,9648],'Korkuttu':[27,9648],'Duygulandırdı / ağlattı':[18,10749],'Düşündürdü':[878,99,9648,10765],'Rahatlattı':[10751,16,35],'Büyüledi':[14,12,10765],'Sıktı':[]};
+const LIKES={'Hikâye':[],'Oyunculuk':[],'Karakterler':[],'Görsellik':[878,14,16,10765],'Müzik':[10402],'Diyaloglar':[],'Sürprizler / ters köşe':[9648,53],'Final':[],'Hızlı tempo':[28,53,10759],'Mizah':[35]};
+const DISL={'Yavaş tempo':[],'Tahmin edilebilir':[],'Çok uzun':[],'Zayıf final':[],'Oyunculuk':[],'Fazla şiddet / kan':[27,10752,80],'Mantık hataları':[],'Fazla romantik':[10749],'Hiçbir şey':[]};
+const QUAL=new Set(['Hikâye','Diyaloglar','Final','Karakterler','Oyunculuk']);
+const TWIN={28:[10759],12:[10759],878:[10765],14:[10765],10752:[10768],10759:[28,12],10765:[878,14],10768:[10752]};
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+function weight(k){const rv=S.rev[k];if(rv&&rv.r)return clamp((rv.r-5.5)/4.5+(rv.again||0)*.25+(rv.rec||0)*.2,-1.5,1.5);return S.rate[k]||0}
+function profile(){
+  const P={aff:{},seeds:[],qual:0,n:0};
+  const bump=(g,v)=>{P.aff[g]=(P.aff[g]||0)+v;(TWIN[g]||[]).forEach(t=>P.aff[t]=(P.aff[t]||0)+v)};
+  const keys=new Set([...Object.keys(S.rate),...Object.keys(S.rev)]);
+  for(const k of keys){
+    const w=weight(k);if(!w)continue;P.seeds.push([k,w]);
+    LS.get('g.'+k,[]).forEach(g=>bump(g,w*.5));
+    const rv=S.rev[k];if(!rv)continue;P.n++;
+    (rv.moods||[]).forEach(m=>(MOOD[m]||[]).forEach(g=>bump(g,w>0?.35:-.15)));
+    (rv.likes||[]).forEach(a=>{if(QUAL.has(a)&&w>0)P.qual++;(LIKES[a]||[]).forEach(g=>bump(g,.2))});
+    (rv.dis||[]).forEach(a=>(DISL[a]||[]).forEach(g=>bump(g,-.3)));
+  }
+  S.genres.forEach(n=>[genreMap.movie[n],genreMap.tv[n]].filter(Boolean).forEach(g=>{P.aff[g]=(P.aff[g]||0)+.6}));
+  P.seeds.sort((a,b)=>b[1]-a[1]);
+  return P;
+}
+const topGenres=(P,type,n)=>Object.entries(P.aff).filter(([g,v])=>v>0&&Object.values(genreMap[type]).includes(+g)).sort((a,b)=>b[1]-a[1]).slice(0,n).map(x=>+x[0]);
+function profileBox(P){
+  const named={};for(const [g,v] of Object.entries(P.aff)){const n=genreById[g];if(n&&!n.includes('&')&&v>0)named[n]=Math.max(named[n]||0,v)}
+  const top=Object.entries(named).sort((a,b)=>b[1]-a[1]).slice(0,5);if(!top.length)return'';
+  const mx=top[0][1];
+  return `<div class="prof"><b>Zevk profilin</b> <span class="cm">· ${P.n} puanlama, ${P.seeds.filter(x=>x[1]>0).length} beğeni</span>
+   <div class="bars">${top.map(([n,v])=>`<div class="bar"><div>${esc(n)}</div><span style="width:${Math.max(8,Math.round(v/mx*100))}%"></span></div>`).join('')}</div></div>`;
+}
+
 // ---- tabs ----
 async function forYou(){
   loading('Sana uygun filmler ve diziler seçiliyor…');
-  const liked=Object.keys(S.rate).filter(k=>S.rate[k]>0);
-  const seeds=liked.slice(-6).reverse();
+  const P=profile();
+  const liked=P.seeds.filter(x=>x[1]>0);
+  const seeds=liked.slice(0,8);
   const score={},why={};
   const add=(items,w,reason)=>items.forEach((it,i)=>{if(!fresh(it)||S.list[it.k])return;pool[it.k]=it;score[it.k]=(score[it.k]||0)+w-i*.02;if(reason&&!why[it.k])why[it.k]=reason});
-  const jobs=seeds.map(k=>{const [t,id]=k.split(':');const title=S.list[k]?.item?.title||pool[k]?.title||LS.get('t.'+k,'');
-    return api(`/${t}/${id}/recommendations`).then(r=>add(list(r,t),3,title?`“${title}” sevdiğin için`:'')).catch(()=>{})});
+  const jobs=seeds.map(([k,w])=>{const [t,id]=k.split(':');const title=S.list[k]?.item?.title||pool[k]?.title||LS.get('t.'+k,'');const rv=S.rev[k];
+    return api(`/${t}/${id}/recommendations`).then(r=>add(list(r,t),2+2*w,title?(rv?.r?`Benzer: “${title}” (puanın ${rv.r})`:`“${title}” sevdiğin için`):'')).catch(()=>{})});
+  // themes (keywords) shared by the titles you loved most
+  const kwJobs=seeds.filter(x=>x[1]>=.6).slice(0,4).map(([k])=>{const [t,id]=k.split(':');return api(`/${t}/${id}/keywords`).then(r=>r.keywords||r.results||[]).catch(()=>[])});
+  jobs.push(Promise.all(kwJobs).then(async lists=>{
+    const cnt={},nm={};lists.flat().forEach(x=>{cnt[x.id]=(cnt[x.id]||0)+1;nm[x.id]=x.name});
+    const top=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]).slice(0,lists.length>1?6:4);
+    if(!top.length)return;
+    const multi=top.filter(i=>cnt[i]>1),label=(multi.length?multi:top).slice(0,3).map(i=>nm[i]).join(', ');
+    await Promise.all(['movie','tv'].map(t=>api('/discover/'+t,{with_keywords:top.join('|'),sort_by:'vote_average.desc','vote_count.gte':t==='movie'?150:50}).then(r=>add(list(r,t),2.2,'Sevdiğin temalar: '+label)).catch(()=>{})));
+  }));
   for(const t of ['movie','tv']){
-    const g=gIds(t).join('|');
+    const g=(P.n||liked.length?topGenres(P,t,3):gIds(t)).join('|');
     const p={sort_by:'popularity.desc','vote_count.gte':t==='movie'?200:80,'vote_average.gte':6.5,with_genres:g,watch_region:'TR'};
     if(S.provs.length){p.with_watch_providers=S.provs.join('|');p.with_watch_monetization_types='flatrate'}
     for(const page of [1,2])jobs.push(api('/discover/'+t,{...p,page}).then(r=>add(list(r,t),1.5,'')).catch(()=>{}));
   }
   await Promise.all(jobs);
-  const pref=new Set([...gIds('movie'),...gIds('tv')]);
   const items=Object.keys(score).map(k=>pool[k]).filter(Boolean);
-  items.forEach(it=>{score[it.k]+=it.g.filter(x=>pref.has(x)).length*.6+(it.vote-6)*.4});
-  // dislikes push down similar genres
-  const bad={};Object.keys(S.rate).filter(k=>S.rate[k]<0).forEach(k=>(LS.get('g.'+k,[])).forEach(g=>bad[g]=(bad[g]||0)+1));
-  items.forEach(it=>it.g.forEach(g=>score[it.k]-=(bad[g]||0)*.3));
+  const qb=.4+.15*Math.min(P.qual,4);   // you care about story/acting -> rating matters more
+  items.forEach(it=>{score[it.k]+=it.g.reduce((a,g)=>a+(P.aff[g]||0),0)*.5+(it.vote-6)*qb});
   items.sort((a,b)=>score[b.k]-score[a.k]);
   if(!items.length)return M('<div class="empty">Henüz öneri çıkaramadım. ⚙︎ menüsünden birkaç tür seç ya da Trend sekmesinden beğendiklerini 👍 ile işaretle.</div>');
-  M(`<h2>Senin için</h2><p class="lead">${liked.length?`Beğendiğin ${liked.length} yapım ve seçtiğin türlere göre.`:'Seçtiğin türlere göre. Beğendiklerini 👍 ile işaretledikçe öneriler kişiselleşir.'}</p>${grid(items.slice(0,60),it=>({why:why[it.k]}))}`);
+  M(`<h2>Senin için</h2><p class="lead">${liked.length?`Puanların, beğenilerin ve seçtiğin türlere göre.`:'Seçtiğin türlere göre. İzlediklerine puan verdikçe öneriler sana göre şekillenir.'}</p>${profileBox(P)}${grid(items.slice(0,60),it=>({why:why[it.k]}))}`);
 }
 
 async function newsData(){
@@ -331,7 +395,7 @@ function myList(){
   const liked=Object.keys(S.rate).filter(k=>S.rate[k]>0).map(k=>LS.get('i.'+k,null)).filter(Boolean);
   const sets={watch:all.filter(i=>!S.watched[i.k]),seen:watched,liked};
   M(`<h2>Listem</h2><div class="seg">${[['watch','İzleyeceklerim',sets.watch.length],['seen','İzlediklerim',sets.seen.length],['liked','Beğendiklerim',sets.liked.length]].map(([v,l,n])=>`<button class="chip${listView===v?' on':''}" data-lv="${v}">${l} (${n})</button>`).join('')}</div>
-   ${sets[listView].length?grid(sets[listView]):`<div class="empty">${listView==='watch'?'Bir yapımın sayfasında “Listeme ekle”ye bas. Listendeki dizilerin yeni bölümleri “Yeni” sekmesinde çıkar.':'Henüz bir şey yok.'}</div>`}`);
+   ${sets[listView].length?grid(sets[listView],it=>({why:S.rev[it.k]?.r?`Senin puanın: ${S.rev[it.k].r}/10`:listView==='seen'?'Puan verilmedi':''})):`<div class="empty">${listView==='watch'?'Bir yapımın sayfasında “Listeme ekle”ye bas. Listendeki dizilerin yeni bölümleri “Yeni” sekmesinde çıkar.':'Henüz bir şey yok.'}</div>`}`);
   document.querySelectorAll('[data-lv]').forEach(b=>b.onclick=()=>{listView=b.dataset.lv;myList()});
 }
 
@@ -371,7 +435,7 @@ async function open(k){
     <div class="dt"><h3>${esc(it.title)}</h3>
     <div class="meta">${it.orig&&it.orig!==it.title?esc(it.orig)+' · ':''}${esc(meta)}</div>
     ${it.vote?`<div class="meta"><span class="star">★</span> ${it.vote.toFixed(1)} / 10 · ${it.votes.toLocaleString('tr-TR')} oy</div>`:''}
-    <div class="acts" id="acts"></div>
+    <div class="acts" id="acts"></div><div id="myr"></div>
     ${d.tagline?`<p><i>${esc(d.tagline)}</i></p>`:''}
     <p>${esc(it.overview||'Türkçe özet bulunmuyor.')}</p>
     ${pv(pr.flatrate,'Abonelikle izle (Türkiye)')||'<div class="cm">Türkiye\'de abonelik platformlarında bulunamadı.</div>'}${pv(pr.rent,'Kirala')}${pv(pr.buy,'Satın al')}
@@ -389,15 +453,78 @@ function acts(){
    <button data-a="seen" class="${S.watched[k]?'on':''}"><b>◉</b>İzledim</button>
    <button data-a="like" class="${r>0?'on':''}"><b>👍</b>Beğendim</button>
    <button data-a="dis" class="${r<0?'on':''}"><b>👎</b>Bana göre değil</button>`;
+  const rv=S.rev[k];
+  $('myr').innerHTML=rv?.r?`<div class="myr"><span>Senin puanın: <b class="star">★ ${rv.r}</b>/10${rv.again>0?' · tekrar izlerim':''}</span><button data-a="rate">Düzenle</button></div>`
+    :S.watched[k]?`<div class="myr"><span>İzledin ama puan vermedin.</span><button data-a="rate">Puan ver</button></div>`:'';
 }
 function act(a){
   const k=cur.k;
   if(a==='list'){if(S.list[k])delete S.list[k];else S.list[k]={item:cur,added:Date.now(),ep:''};save('list');if(k.startsWith('tv:')&&S.list[k])api('/tv/'+cur.id).then(d=>{const l=d.last_episode_to_air;if(l&&S.list[k]){S.list[k].ep=`${l.season_number}x${l.episode_number}`;save('list')}}).catch(()=>{})}
-  if(a==='seen'){if(S.watched[k])delete S.watched[k];else S.watched[k]=today();save('watched')}
+  if(a==='seen'){if(S.watched[k])delete S.watched[k];else{S.watched[k]=today();save('watched');acts();dirty=true;return rateAsk()}save('watched')}
+  if(a==='rate')return rateStart();
   if(a==='like'){S.rate[k]=S.rate[k]>0?0:1;if(!S.rate[k])delete S.rate[k];save('rate')}
   if(a==='dis'){S.rate[k]=S.rate[k]<0?0:-1;if(!S.rate[k])delete S.rate[k];save('rate')}
   acts();dirty=true;
 }
+// ---- rating wizard ----
+let rq=null;
+const rqShow=h=>{$('rqp').innerHTML=h;$('rq').classList.add('show')};
+const rqHide=()=>{$('rq').classList.remove('show');rq=null};
+function rateAsk(){
+  rqShow(`<h4>“${esc(cur.title)}” — puan vermek ister misin?</h4><p class="sub">6 kısa soru, yarım dakika sürer. Cevapların zevkini öğrenmemi ve sana daha iyi öneriler bulmamı sağlar.</p>
+   <div class="rqnav"><button class="btn ghost" data-q="no">Şimdi değil</button><button class="btn" data-q="yes">Evet, puanlayayım</button></div>`);
+}
+const STEPS=[
+  {id:'r',q:'Kaç puan verirsin?',sub:'1 = hiç beğenmedim, 10 = başyapıt',type:'num'},
+  {id:'again',q:'Tekrar izler misin?',type:'one',opts:[[2,'Hemen, bugün bile izlerim'],[1,'Bir gün, neden olmasın'],[0,'Emin değilim'],[-1,'Hayır, bir kez yeterdi']]},
+  {id:'rec',q:'Bir arkadaşına önerir misin?',type:'one',opts:[[1,'Herkese öneririm'],[0,'Sadece bu türü sevenlere'],[-1,'Önermem']]},
+  {id:'moods',q:'Sana nasıl hissettirdi?',sub:'Birden fazla seçebilirsin.',type:'multi',opts:Object.keys(MOOD)},
+  {id:'likes',q:'En çok neyini sevdin?',sub:'Birden fazla seçebilirsin.',type:'multi',opts:Object.keys(LIKES)},
+  {id:'dis',q:'Neyini sevmedin?',sub:'Birden fazla seçebilirsin.',type:'multi',opts:Object.keys(DISL)}
+];
+function rateStart(){
+  const o=S.rev[cur.k]||{};
+  rq={i:0,k:cur.k,a:{r:o.r||0,again:o.again??null,rec:o.rec??null,moods:[...(o.moods||[])],likes:[...(o.likes||[])],dis:[...(o.dis||[])]}};
+  rqStep();
+}
+function rqStep(){
+  const st=STEPS[rq.i],a=rq.a,v=a[st.id];
+  let body='';
+  if(st.type==='num')body=`<div class="nums">${[1,2,3,4,5,6,7,8,9,10].map(n=>`<button data-v="${n}" class="${v===n?'on':''}">${n}</button>`).join('')}</div>`;
+  if(st.type==='one')body=`<div class="opts">${st.opts.map(([x,l])=>`<button data-v="${x}" class="${v===x?'on':''}">${esc(l)}</button>`).join('')}</div>`;
+  if(st.type==='multi')body=`<div class="chips">${st.opts.map(l=>`<button class="chip${v.includes(l)?' on':''}" data-m="${esc(l)}">${esc(l)}</button>`).join('')}</div>`;
+  const last=rq.i===STEPS.length-1;
+  rqShow(`<div class="prog">${STEPS.map((_,i)=>`<i class="${i<=rq.i?'on':''}"></i>`).join('')}</div>
+   <div class="cm">${esc(cur.title)} · ${rq.i+1}/${STEPS.length}</div><h4>${esc(st.q)}</h4>${st.sub?`<p class="sub">${esc(st.sub)}</p>`:'<p class="sub"></p>'}${body}
+   <div class="rqnav">${rq.i?'<button class="btn ghost" data-q="back">Geri</button>':'<button class="btn ghost" data-q="cancel">Vazgeç</button>'}
+   ${st.type==='multi'?`<button class="btn" data-q="next">${last?'Bitir':(v.length?'İleri':'Geç')}</button>`:''}</div>`);
+}
+function rqSave(){
+  const a=rq.a,k=rq.k;
+  S.rev[k]={r:a.r,again:a.again??0,rec:a.rec??0,moods:a.moods,likes:a.likes,dis:a.dis,date:today()};save('rev');
+  if(a.r>=7)S.rate[k]=1;else if(a.r<=4)S.rate[k]=-1;else delete S.rate[k];save('rate');
+  if(!S.watched[k]){S.watched[k]=today();save('watched')}
+  const P=profile(),top=Object.entries(P.aff).filter(x=>x[1]>0).sort((x,y)=>y[1]-x[1]).map(x=>genreById[x[0]]).filter((n,i,arr)=>n&&!n.includes('&')&&arr.indexOf(n)===i).slice(0,3);
+  rqShow(`<h4>Teşekkürler! 🎬</h4><p class="sub">${P.n} yapımı puanladın.${top.length?` Şu an en çok <b>${esc(top.join(', '))}</b> türlerine yatkın görünüyorsun.`:''} “Senin için” sekmesindeki öneriler buna göre güncellendi.</p>
+   <div class="rqnav"><button class="btn" data-q="done">Tamam</button></div>`);
+  dirty=true;acts();
+}
+$('rq').addEventListener('click',e=>{
+  if(e.target.id==='rq'){rqHide();return}
+  const q=e.target.closest('[data-q]')?.dataset.q;
+  if(q==='no'||q==='cancel'||q==='done'){rqHide();return}
+  if(q==='yes'){rateStart();return}
+  if(!rq)return;
+  const st=STEPS[rq.i];
+  const vb=e.target.closest('[data-v]');
+  if(vb){rq.a[st.id]=+vb.dataset.v;if(rq.i<STEPS.length-1){rq.i++;rqStep()}else rqSave();return}
+  const mb=e.target.closest('[data-m]');
+  if(mb){const arr=rq.a[st.id],m=mb.dataset.m;
+    if(m==='Hiçbir şey'){arr.length=0;arr.push(m)}else{const h=arr.indexOf('Hiçbir şey');if(h>=0)arr.splice(h,1);const i=arr.indexOf(m);i>=0?arr.splice(i,1):arr.push(m)}
+    rqStep();return}
+  if(q==='back'){rq.i--;rqStep();return}
+  if(q==='next'){if(rq.i<STEPS.length-1){rq.i++;rqStep()}else rqSave()}
+});
 let dirty=false;
 function closeSheet(){$('sheet').classList.remove('show');document.body.style.overflow='';if(dirty&&(tab==='list'||tab==='you'))go(tab);dirty=false}
 
@@ -408,7 +535,7 @@ document.addEventListener('click',e=>{
 });
 $('nav').onclick=e=>{const b=e.target.closest('[data-t]');if(b)go(b.dataset.t)};
 $('close').onclick=closeSheet;
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('sheet').classList.contains('show'))closeSheet()});
+document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if($('rq').classList.contains('show'))rqHide();else if($('sheet').classList.contains('show'))closeSheet()});
 $('setBtn').onclick=()=>{if(!key)return;closeSheet();tab='';document.querySelectorAll('nav button').forEach(b=>b.classList.remove('on'));taste(false)};
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&key&&LS.get('onboarded',false))checkNew()});
 
@@ -418,8 +545,8 @@ async function start(){
     const [gm,gt]=await Promise.all([api('/genre/movie/list'),api('/genre/tv/list')]);
     genreMap={movie:{},tv:{}};genreName={};
     // TV genres combine some movie genres ("Aksiyon & Macera"); map both ways by name
-    gm.genres.forEach(g=>{genreMap.movie[g.name]=g.id;genreName[g.name]=1});
-    gt.genres.forEach(g=>{genreMap.tv[g.name]=g.id;genreName[g.name]=1;
+    gm.genres.forEach(g=>{genreMap.movie[g.name]=g.id;genreName[g.name]=1;genreById[g.id]=g.name});
+    gt.genres.forEach(g=>{genreMap.tv[g.name]=g.id;genreName[g.name]=1;genreById[g.id]=genreById[g.id]||g.name;
       g.name.split(/\s*&\s*/).forEach(part=>{if(genreMap.movie[part]&&!genreMap.tv[part])genreMap.tv[part]=g.id});});
     for(const n in genreMap.movie)if(!genreMap.tv[n]){const tvg=gt.genres.find(g=>g.name.includes(n));if(tvg)genreMap.tv[n]=tvg.id}
     for(const n of Object.keys(genreName))if(n.includes('&'))delete genreName[n];
