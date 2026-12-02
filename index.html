@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Dünya TV</title>
+<meta name="theme-color" content="#0d0f14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dünya TV">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0d0f14;--panel:#161a22;--line:#262c38;--ink:#eef1f6;--mute:#8b94a7;--acc:#ff4d5e;--ok:#3ddc97;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;height:100vh;display:grid;grid-template-rows:auto 1fr;overflow:hidden}
+header{display:flex;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line);flex-wrap:wrap}
+h1{margin:0;font-size:20px;font-weight:800;letter-spacing:-.02em}
+h1 span{color:var(--acc)}
+#status{color:var(--mute);font-size:13px;margin-left:auto}
+main{display:grid;grid-template-columns:380px minmax(0,1fr);min-height:0}
+aside{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.filters{padding:12px;display:grid;gap:8px;border-bottom:1px solid var(--line)}
+.row{display:flex;gap:8px}
+input,select,button{font:inherit;font-size:15px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:40px}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+select{flex:1}
+button{cursor:pointer}
+button:hover{border-color:var(--mute)}
+.tabs{display:flex;gap:6px}
+.tabs button{flex:1;font-size:13px;white-space:nowrap;padding:9px 6px}
+.tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+#list{overflow-y:auto;flex:1;padding:6px}
+.ch{display:flex;align-items:center;gap:10px;padding:8px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+.ch:hover{background:var(--panel)}
+.ch.on{background:var(--panel);border-color:var(--acc)}
+.logo{width:44px;height:32px;flex:none;border-radius:4px;background:#222833 center/contain no-repeat;display:grid;place-items:center;font-size:12px;font-weight:800;color:var(--mute)}
+.meta{flex:1;overflow:hidden}
+.nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fav{background:none;border:0;min-height:32px;padding:4px 6px;font-size:18px;color:var(--mute)}
+.fav.on{color:#ffc93c}
+.more{width:100%;margin:8px 0}
+section{display:flex;flex-direction:column;min-height:0;padding:16px;gap:12px;overflow-y:auto}
+.screen{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:16/9;max-height:calc(100vh - 220px);width:100%}
+video{width:100%;height:100%;display:block;background:#000}
+#overlay{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--mute);pointer-events:none}
+#overlay b{display:block;color:var(--ink);font-size:18px;margin-bottom:4px}
+.now{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.now .logo{width:64px;height:44px}
+#nowName{font-size:22px;font-weight:800;margin:0}
+#nowSub{color:var(--mute);font-size:13px}
+.ctl{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+.note{font-size:12px;color:var(--mute);max-width:70ch}
+.note a{color:var(--mute)}
+.live{display:inline-block;background:var(--acc);color:#fff;font-size:11px;font-weight:800;padding:2px 6px;border-radius:4px;margin-right:6px;vertical-align:middle}
+.empty{padding:24px;color:var(--mute);text-align:center}
+#m3uBox{display:none;gap:8px}
+#m3uBox.show{display:flex}
+@media(max-width:820px){
+ body{height:auto;overflow:auto;padding-bottom:env(safe-area-inset-bottom)}
+ section,.filters,#list{padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+ main{grid-template-columns:1fr}
+ section{order:-1;padding:10px}
+ aside{border-right:0;border-top:1px solid var(--line)}
+ #list{max-height:60vh}
+ .kb{display:none}
+ .screen{max-height:none}
+}
+</style>
+</head>
+<body>
+<header>
+ <h1>Dünya<span>TV</span></h1>
+ <div id="status">Kanal listesi yükleniyor…</div>
+</header>
+<main>
+ <aside>
+  <div class="filters">
+   <input id="q" type="search" placeholder="Kanal ara… (ör. TRT, BBC, NHK)" autocomplete="off">
+   <div class="row">
+    <select id="country" aria-label="Ülke"><option value="">Tüm ülkeler</option></select>
+    <select id="cat" aria-label="Kategori"><option value="">Tüm kategoriler</option></select>
+   </div>
+   <div class="tabs">
+    <button id="tAll" class="on">Tümü</button>
+    <button id="tFav">★ Favori</button>
+    <button id="tRecent">Geçmiş</button>
+    <button id="tM3u" title="Kendi M3U listeni yükle">M3U</button>
+   </div>
+   <div id="m3uBox">
+    <input id="m3uUrl" type="url" placeholder="M3U liste adresi (https://…)" style="flex:1">
+    <button id="m3uLoad">Yükle</button>
+   </div>
+  </div>
+  <div id="list"><div class="empty">Yükleniyor…</div></div>
+ </aside>
+ <section>
+  <div class="screen">
+   <video id="v" controls playsinline></video>
+   <div id="overlay"><div><b>Bir kanal seç</b>Soldaki listeden ülke veya kategoriye göre filtreleyip bir kanala tıkla.</div></div>
+  </div>
+  <div class="now">
+   <div class="logo" id="nowLogo"></div>
+   <div>
+    <p id="nowName">—</p>
+    <div id="nowSub"></div>
+   </div>
+   <div class="ctl">
+    <button id="prev" title="Önceki kanal (←)">◀ Önceki</button>
+    <button id="alt" title="Bu kanalın başka yayın kaynağını dene">Başka kaynak</button>
+    <button id="next" title="Sonraki kanal (→)">Sonraki ▶</button>
+    <button id="fs" title="Tam ekran (F)">⛶</button>
+   </div>
+  </div>
+  <p class="note">Kanallar <a href="https://github.com/iptv-org/iptv" target="_blank" rel="noopener">iptv-org</a> projesinin herkese açık, ücretsiz yayın listesinden gelir. Bazı yayınlar ülke kısıtlaması (geo-block), kapalı sunucu veya tarayıcı güvenlik kuralları (CORS / http) yüzünden açılmayabilir; o zaman "Başka kaynak" ya da bir sonraki kanalı dene. <span class="kb">Kısayollar: ← → kanal değiştir, F tam ekran.</span></p>
+ </section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js"></script>
+<script>
+{
+const API='https://iptv-org.github.io/api/';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+
+let channels=[];            // {id,name,country,cats[],logo,streams[]}
+let countries={},cats={};
+let view=[],shown=0,tab='all',cur=null,curIdx=-1,streamIdx=0,hls=null;
+let favs=new Set(store.get('tv.favs',[]));
+let recent=store.get('tv.recent',[]);
+const PAGE=200;
+
+const flag=c=>c&&c.length===2?String.fromCodePoint(...[...c.toUpperCase()].map(x=>127397+x.charCodeAt())):'🌐';
+const status=t=>$('status').textContent=t;
+
+async function getJSON(name){
+  const r=await fetch(API+name+'.json');
+  if(!r.ok)throw new Error(name+' '+r.status);
+  return r.json();
+}
+
+async function loadApi(){
+  status('Kanal listesi indiriliyor…');
+  const [ch,st,co,ca,lo]=await Promise.all([
+    getJSON('channels'),getJSON('streams'),getJSON('countries'),getJSON('categories'),
+    getJSON('logos').catch(()=>[])
+  ]);
+  co.forEach(c=>countries[c.code]=c);
+  ca.forEach(c=>cats[c.id]=c.name);
+  const logos={};
+  lo.forEach(l=>{if(!logos[l.channel]||(!l.feed&&l.format!=='SVG'))logos[l.channel]=l.url});
+  const byId={};
+  ch.forEach(c=>{if(c.is_nsfw||c.closed)return;byId[c.id]={id:c.id,name:c.name,country:c.country||'',cats:c.categories||[],logo:c.logo||logos[c.id]||'',streams:[]}});
+  const orphan={};
+  st.forEach(s=>{
+    if(!s.url)return;
+    const entry={url:s.url,q:s.quality||'',ref:s.referrer||'',title:s.title||''};
+    if(s.channel&&byId[s.channel])byId[s.channel].streams.push(entry);
+    else if(!s.channel&&s.title){(orphan[s.title]??={id:'x:'+s.title,name:s.title,country:'',cats:[],logo:'',streams:[]}).streams.push(entry)}
+  });
+  channels=Object.values(byId).filter(c=>c.streams.length).concat(Object.values(orphan));
+  channels.sort((a,b)=>a.name.localeCompare(b.name,'tr'));
+}
+
+function parseM3U(text){
+  const out=[];let info=null;
+  for(const raw of text.split(/\r?\n/)){
+    const l=raw.trim();
+    if(l.startsWith('#EXTINF')){
+      const a=k=>(l.match(new RegExp(k+'="([^"]*)"'))||[])[1]||'';
+      const name=l.slice(l.lastIndexOf(',')+1).trim();
+      const cc=(a('tvg-country')||a('tvg-id').split('.').pop()||'').slice(0,2).toUpperCase();
+      info={id:a('tvg-id')||name,name,country:cc,cats:a('group-title')?a('group-title').split(';'):[],logo:a('tvg-logo'),streams:[]};
+    }else if(l&&!l.startsWith('#')&&info){
+      info.streams.push({url:l,q:'',ref:''});out.push(info);info=null;
+    }
+  }
+  return out;
+}
+
+function fillSelects(){
+  const cc={},kc={};
+  channels.forEach(c=>{cc[c.country]=(cc[c.country]||0)+1;c.cats.forEach(k=>kc[k]=(kc[k]||0)+1)});
+  const cname=c=>countries[c]?.name||c||'Bilinmeyen';
+  const cs=Object.keys(cc).sort((a,b)=>cname(a).localeCompare(cname(b),'tr'));
+  $('country').innerHTML='<option value="">Tüm ülkeler ('+channels.length+')</option>'+cs.map(c=>`<option value="${esc(c)}">${flag(c)} ${esc(cname(c))} (${cc[c]})</option>`).join('');
+  const ks=Object.keys(kc).sort((a,b)=>(cats[a]||a).localeCompare(cats[b]||b,'tr'));
+  $('cat').innerHTML='<option value="">Tüm kategoriler</option>'+ks.map(k=>`<option value="${esc(k)}">${esc(cats[k]||k)} (${kc[k]})</option>`).join('');
+  const saved=store.get('tv.filters',{});
+  if(saved.country&&cc[saved.country]!==undefined)$('country').value=saved.country;
+  else if(!saved.country&&cc.TR&&!store.get('tv.visited',false))$('country').value='TR';
+  if(saved.cat&&kc[saved.cat])$('cat').value=saved.cat;
+  store.set('tv.visited',true);
+}
+
+function applyFilter(){
+  const q=$('q').value.trim().toLocaleLowerCase('tr'),co=$('country').value,ca=$('cat').value;
+  store.set('tv.filters',{country:co,cat:ca});
+  let base=channels;
+  if(tab==='fav')base=channels.filter(c=>favs.has(c.id));
+  if(tab==='recent'){const m=new Map(channels.map(c=>[c.id,c]));base=recent.map(id=>m.get(id)).filter(Boolean)}
+  view=base.filter(c=>(tab!=='all'||((!co||c.country===co)&&(!ca||c.cats.includes(ca))))&&(!q||c.name.toLocaleLowerCase('tr').includes(q)));
+  shown=0;$('list').innerHTML='';renderMore();
+}
+
+function item(c,i){
+  const ini=esc(c.name.replace(/[^\p{L}\p{N} ]/gu,'').split(' ').map(w=>w[0]).join('').slice(0,3));
+  const logo=c.logo?`style="background-image:url('${esc(c.logo)}')"`:'';
+  const sub=[flag(c.country)+' '+(countries[c.country]?.name||c.country||''),c.cats.map(k=>cats[k]||k).join(', ')].filter(s=>s.trim()).join(' · ');
+  return `<div class="ch${cur&&cur.id===c.id?' on':''}" data-i="${i}" tabindex="0">
+    <div class="logo" ${logo}>${c.logo?'':ini}</div>
+    <div class="meta"><div class="nm">${esc(c.name)}</div><div class="sub">${esc(sub)}${c.streams.length>1?' · '+c.streams.length+' kaynak':''}</div></div>
+    <button class="fav${favs.has(c.id)?' on':''}" data-f="${i}" aria-label="Favori">★</button></div>`;
+}
+
+function renderMore(){
+  const list=$('list');list.querySelector('.more')?.remove();
+  if(!view.length){list.innerHTML=`<div class="empty">${tab==='fav'?'Henüz favori yok. Bir kanalın yanındaki ★ işaretine bas.':tab==='recent'?'Henüz kanal izlemedin.':'Bu filtreye uyan kanal bulunamadı.'}</div>`;status(channels.length+' kanal');return}
+  const end=Math.min(view.length,shown+PAGE);
+  list.insertAdjacentHTML('beforeend',view.slice(shown,end).map((c,k)=>item(c,shown+k)).join(''));
+  shown=end;
+  if(shown<view.length)list.insertAdjacentHTML('beforeend',`<button class="more">Daha fazla göster (${view.length-shown} kaldı)</button>`);
+  status(view.length+' kanal listeleniyor');
+}
+
+function overlay(title,msg){$('overlay').innerHTML=title?`<div><b>${esc(title)}</b>${esc(msg||'')}</div>`:'';$('overlay').style.display=title?'grid':'none'}
+
+function play(i,si=0){
+  const c=view[i];if(!c)return;
+  cur=c;curIdx=i;streamIdx=si;
+  const s=c.streams[si];
+  document.querySelectorAll('.ch.on').forEach(e=>e.classList.remove('on'));
+  document.querySelector(`.ch[data-i="${i}"]`)?.classList.add('on');
+  $('nowName').innerHTML='<span class="live">CANLI</span>'+esc(c.name);
+  $('nowSub').textContent=[flag(c.country)+' '+(countries[c.country]?.name||c.country||''),c.cats.map(k=>cats[k]||k).join(', '),s.q,c.streams.length>1?`kaynak ${si+1}/${c.streams.length}`:''].filter(x=>x&&x.trim()).join(' · ');
+  $('nowLogo').style.backgroundImage=c.logo?`url("${c.logo.replace(/"/g,'%22')}")`:'';
+  $('alt').disabled=c.streams.length<2;
+  recent=[c.id,...recent.filter(x=>x!==c.id)].slice(0,30);store.set('tv.recent',recent);
+  overlay('Bağlanılıyor…',c.name);
+  const v=$('v');
+  if(hls){hls.destroy();hls=null}
+  v.removeAttribute('src');v.load();
+  if(location.protocol==='https:'&&s.url.startsWith('http:')){
+    fail('Bu yayın güvensiz (http) bir adres kullanıyor ve https sayfasında açılamıyor. Dosyayı bilgisayarından açarak dene.');return}
+  const isHls=/\.m3u8?(\?|$)/i.test(s.url)||!/\.(mp4|webm|mp3|aac|ogg)(\?|$)/i.test(s.url);
+  const nativeHls=v.canPlayType('application/vnd.apple.mpegurl')!=='';
+  if(isHls&&nativeHls){
+    v.src=s.url;v.play().catch(()=>overlay('Oynatmak için ▶ tuşuna bas',''));
+    clearTimeout(window._to);window._to=setTimeout(()=>{if(cur===c&&streamIdx===si&&v.readyState<2&&!v.error)fail('Yayın zaman aşımına uğradı.')},15000);
+  }else if(isHls&&window.Hls&&Hls.isSupported()){
+    hls=new Hls({maxBufferLength:20,manifestLoadingTimeOut:12000,levelLoadingTimeOut:12000,fragLoadingTimeOut:20000});
+    hls.on(Hls.Events.MANIFEST_PARSED,()=>v.play().catch(()=>overlay('Oynatmak için ▶ tuşuna bas','')));
+    hls.on(Hls.Events.ERROR,(e,d)=>{
+      if(!d.fatal)return;
+      if(d.type===Hls.ErrorTypes.MEDIA_ERROR){hls.recoverMediaError();return}
+      fail(d.details==='manifestLoadError'||d.details==='manifestLoadTimeOut'?'Yayın sunucusuna ulaşılamadı (kapalı, ülke kısıtlı veya CORS engelli olabilir).':'Yayın oynatılamadı ('+d.details+').');
+    });
+    hls.loadSource(s.url);hls.attachMedia(v);
+  }else{
+    v.src=s.url;v.play().catch(()=>{});
+  }
+}
+
+function fail(msg){
+  if(cur&&streamIdx<cur.streams.length-1){overlay('Kaynak çalışmadı, sıradaki deneniyor…','');setTimeout(()=>play(curIdx,streamIdx+1),600);return}
+  overlay('Bu kanal şu an açılamıyor',msg+' Sonraki kanala geçebilirsin.');
+}
+
+$('v').addEventListener('playing',()=>overlay(''));
+$('v').addEventListener('error',()=>{if(!hls&&cur){clearTimeout(window._to);fail('Yayın açılamadı (kapalı veya ülke kısıtlı olabilir).')}});
+$('v').addEventListener('waiting',()=>{if(!$('v').paused)overlay('Arabelleğe alınıyor…','')});
+
+$('list').addEventListener('click',e=>{
+  const f=e.target.closest('[data-f]');
+  if(f){const c=view[+f.dataset.f];favs.has(c.id)?favs.delete(c.id):favs.add(c.id);store.set('tv.favs',[...favs]);f.classList.toggle('on');return}
+  if(e.target.closest('.more')){renderMore();return}
+  const r=e.target.closest('.ch');if(r)play(+r.dataset.i);
+});
+$('list').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('ch'))play(+e.target.dataset.i)});
+let qt;$('q').addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(applyFilter,150)});
+$('country').addEventListener('change',applyFilter);
+$('cat').addEventListener('change',applyFilter);
+const setTab=t=>{tab=t;['tAll','tFav','tRecent'].forEach(id=>$(id).classList.toggle('on',id==={all:'tAll',fav:'tFav',recent:'tRecent'}[t]));applyFilter()};
+$('tAll').onclick=()=>setTab('all');$('tFav').onclick=()=>setTab('fav');$('tRecent').onclick=()=>setTab('recent');
+$('tM3u').onclick=()=>{$('m3uBox').classList.toggle('show');$('m3uUrl').focus()};
+$('m3uUrl').value=store.get('tv.m3u','');
+$('m3uLoad').onclick=async()=>{
+  const u=$('m3uUrl').value.trim();if(!u)return;
+  status('M3U yükleniyor…');
+  try{const r=await fetch(u);if(!r.ok)throw 0;const list=parseM3U(await r.text());if(!list.length)throw 0;
+    channels=list;store.set('tv.m3u',u);fillSelects();$('country').value='';$('cat').value='';setTab('all');
+  }catch{status('M3U yüklenemedi (adres yanlış ya da CORS engelli)')}
+};
+const step=d=>{if(!view.length)return;const n=(curIdx+d+view.length)%view.length;while(shown<=n)renderMore();play(n);document.querySelector(`.ch[data-i="${n}"]`)?.scrollIntoView({block:'nearest'})};
+$('next').onclick=()=>step(1);$('prev').onclick=()=>step(-1);
+$('alt').onclick=()=>{if(cur)play(curIdx,(streamIdx+1)%cur.streams.length)};
+$('fs').onclick=()=>{const el=document.querySelector('.screen');if(!el.requestFullscreen&&$('v').webkitEnterFullscreen){$('v').webkitEnterFullscreen();return}(document.fullscreenElement?document.exitFullscreen():el.requestFullscreen?.())?.catch?.(()=>{})};
+document.addEventListener('keydown',e=>{
+  if(/INPUT|SELECT/.test(e.target.tagName))return;
+  if(e.key==='ArrowRight')step(1);else if(e.key==='ArrowLeft')step(-1);else if(e.key==='f'||e.key==='F')$('fs').click();
+});
+
+(async()=>{
+  try{await loadApi()}
+  catch(err){
+    status('API yüklenemedi, yedek M3U listesi deneniyor…');
+    try{const r=await fetch('https://iptv-org.github.io/iptv/index.m3u');channels=parseM3U(await r.text())}
+    catch{$('list').innerHTML='<div class="empty">Kanal listesi indirilemedi. İnternet bağlantını kontrol et veya M3U sekmesinden kendi listeni yükle.</div>';status('Bağlantı hatası');return}
+  }
+  fillSelects();applyFilter();
+})();
+if('serviceWorker' in navigator&&/^https?:/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
