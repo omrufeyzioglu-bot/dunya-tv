@@ -1,6 +1,6 @@
 // Dünya TV service worker: caches the app shell so it opens instantly / offline.
 // Channel data and video streams always come from the network.
-const CACHE='dunya-tv-v1';
+const CACHE='dunya-tv-v2';
 const SHELL=['./','index.html','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).catch(()=>{}));self.skipWaiting()});

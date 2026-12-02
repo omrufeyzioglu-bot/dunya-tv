@@ -101,8 +101,8 @@ video{width:100%;height:100%;display:block;background:#000}
  </aside>
  <section>
   <div class="screen">
-   <video id="v" controls playsinline></video>
-   <div id="overlay"><div><b>Bir kanal seç</b>Soldaki listeden ülke veya kategoriye göre filtreleyip bir kanala tıkla.</div></div>
+   <video id="v" playsinline></video>
+   <div id="overlay"><div><b>Bir kanal seç</b>Listeden ülke veya kategoriye göre filtreleyip bir kanala dokun.</div></div>
   </div>
   <div class="now">
    <div class="logo" id="nowLogo"></div>
@@ -242,7 +242,7 @@ function play(i,si=0){
   $('alt').disabled=c.streams.length<2;
   recent=[c.id,...recent.filter(x=>x!==c.id)].slice(0,30);store.set('tv.recent',recent);
   overlay('Bağlanılıyor…',c.name);
-  const v=$('v');
+  const v=$('v');v.controls=true;
   if(hls){hls.destroy();hls=null}
   v.removeAttribute('src');v.load();
   if(location.protocol==='https:'&&s.url.startsWith('http:')){
