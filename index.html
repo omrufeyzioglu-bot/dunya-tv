@@ -61,6 +61,8 @@ video{width:100%;height:100%;display:block;background:#000}
 .empty{padding:24px;color:var(--mute);text-align:center}
 #m3uBox{display:none;gap:8px}
 .adult{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--mute);cursor:pointer;min-height:32px}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:transparent}
+.dot.ok{background:var(--ok)}.dot.bad{background:#555c6b}.ch.bad .nm{color:var(--mute)}
 .adult input{width:20px;height:20px;min-height:0;accent-color:var(--acc)}
 #ageDlg{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;place-items:center;padding:20px;z-index:10}
 #ageDlg.show{display:grid}
@@ -101,6 +103,7 @@ video{width:100%;height:100%;display:block;background:#000}
     <button id="tRecent">Geçmiş</button>
     <button id="tM3u" title="Kendi M3U listeni yükle">M3U</button>
    </div>
+   <label class="adult"><input type="checkbox" id="hideBad"> Açılmayan kanalları gizle</label>
    <label class="adult"><input type="checkbox" id="adult"> +18 yetişkin kanalları göster</label>
    <div id="m3uBox">
     <input id="m3uUrl" type="url" placeholder="M3U liste adresi (https://…)" style="flex:1">
@@ -145,9 +148,14 @@ const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{re
 
 let all=[],channels=[];     // {id,name,country,cats[],logo,streams[],nsfw}
 let adult=store.get('tv.adult',false);
+let health=store.get('tv.health',{});   // id -> 1 worked, 0 failed
+let hideBad=store.get('tv.hideBad',true);
+const httpOnly=c=>location.protocol==='https:'&&c.streams.every(x=>x.url.startsWith('http:'));
+const rank=c=>health[c.id]===1?0:health[c.id]===0?3:httpOnly(c)?2:1;
+const setHealth=(id,v)=>{health[id]=v;store.set('tv.health',health);const i=view.findIndex(c=>c.id===id),el=document.querySelector(`.ch[data-i="${i}"]`);if(el){el.querySelector('.dot').className='dot '+(v?'ok':'bad');el.classList.toggle('bad',!v)}};
 const rebuild=()=>{channels=adult?all:all.filter(c=>!c.nsfw)};
 let countries={},cats={};
-let view=[],shown=0,tab='all',cur=null,curIdx=-1,streamIdx=0,hls=null;
+let attempt=0,view=[],shown=0,tab='all',cur=null,curIdx=-1,streamIdx=0,hls=null;
 let favs=new Set(store.get('tv.favs',[]));
 let recent=store.get('tv.recent',[]);
 const PAGE=200;
@@ -176,7 +184,7 @@ async function loadApi(){
   const orphan={};
   st.forEach(s=>{
     if(!s.url)return;
-    const entry={url:s.url,q:s.quality||'',ref:s.referrer||'',title:s.title||''};
+    const entry={url:s.url,q:s.quality||'',ref:s.referrer||'',title:s.title||'',label:s.label||''};
     if(s.channel&&byId[s.channel])byId[s.channel].streams.push(entry);
     else if(!s.channel&&s.title){(orphan[s.title]??={id:'x:'+s.title,name:s.title,country:'',cats:[],logo:'',streams:[]}).streams.push(entry)}
   });
@@ -221,7 +229,8 @@ function applyFilter(){
   let base=channels;
   if(tab==='fav')base=channels.filter(c=>favs.has(c.id));
   if(tab==='recent'){const m=new Map(channels.map(c=>[c.id,c]));base=recent.map(id=>m.get(id)).filter(Boolean)}
-  view=base.filter(c=>(tab!=='all'||((!co||c.country===co)&&(!ca||c.cats.includes(ca))))&&(!q||c.name.toLocaleLowerCase('tr').includes(q)));
+  view=base.filter(c=>(tab!=='all'||((!co||c.country===co)&&(!ca||c.cats.includes(ca))))&&(!q||c.name.toLocaleLowerCase('tr').includes(q))&&!(hideBad&&tab==='all'&&health[c.id]===0));
+  if(tab==='all')view=view.map((c,k)=>[rank(c),k,c]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2]);
   shown=0;$('list').innerHTML='';renderMore();
 }
 
@@ -229,9 +238,11 @@ function item(c,i){
   const ini=esc(c.name.replace(/[^\p{L}\p{N} ]/gu,'').split(' ').map(w=>w[0]).join('').slice(0,3));
   const logo=c.logo?`style="background-image:url('${esc(c.logo)}')"`:'';
   const sub=[flag(c.country)+' '+(countries[c.country]?.name||c.country||''),c.cats.map(k=>cats[k]||k).join(', ')].filter(s=>s.trim()).join(' · ');
-  return `<div class="ch${cur&&cur.id===c.id?' on':''}" data-i="${i}" tabindex="0">
+  const h=health[c.id],geo=c.streams.every(x=>/geo/i.test(x.label));
+  const extra=(geo?' · bölge kısıtlı':'')+(h===undefined&&httpOnly(c)?' · http':'');
+  return `<div class="ch${cur&&cur.id===c.id?' on':''}${h===0?' bad':''}" data-i="${i}" tabindex="0"><span class="dot${h===1?' ok':h===0?' bad':''}"></span>
     <div class="logo" ${logo}>${c.logo?'':ini}</div>
-    <div class="meta"><div class="nm">${esc(c.name)}</div><div class="sub">${esc(sub)}${c.streams.length>1?' · '+c.streams.length+' kaynak':''}</div></div>
+    <div class="meta"><div class="nm">${esc(c.name)}</div><div class="sub">${esc(sub)}${c.streams.length>1?' · '+c.streams.length+' kaynak':''}${esc(extra)}</div></div>
     <button class="fav${favs.has(c.id)?' on':''}" data-f="${i}" aria-label="Favori">★</button></div>`;
 }
 
@@ -249,8 +260,9 @@ function overlay(title,msg){$('overlay').innerHTML=title?`<div><b>${esc(title)}<
 
 function play(i,si=0){
   const c=view[i];if(!c)return;
-  cur=c;curIdx=i;streamIdx=si;
+  cur=c;curIdx=i;streamIdx=si;const tok=++attempt;
   const s=c.streams[si];
+  const url=location.protocol==='https:'&&s.url.startsWith('http:')?'https:'+s.url.slice(5):s.url;
   document.querySelectorAll('.ch.on').forEach(e=>e.classList.remove('on'));
   document.querySelector(`.ch[data-i="${i}"]`)?.classList.add('on');
   $('nowName').innerHTML='<span class="live">CANLI</span>'+esc(c.name);
@@ -262,34 +274,34 @@ function play(i,si=0){
   const v=$('v');v.controls=true;
   if(hls){hls.destroy();hls=null}
   v.removeAttribute('src');v.load();
-  if(location.protocol==='https:'&&s.url.startsWith('http:')){
-    fail('Bu yayın güvensiz (http) bir adres kullanıyor ve https sayfasında açılamıyor. Dosyayı bilgisayarından açarak dene.');return}
-  const isHls=/\.m3u8?(\?|$)/i.test(s.url)||!/\.(mp4|webm|mp3|aac|ogg)(\?|$)/i.test(s.url);
+  const isHls=/\.m3u8?(\?|$)/i.test(url)||!/\.(mp4|webm|mp3|aac|ogg)(\?|$)/i.test(url);
   const nativeHls=v.canPlayType('application/vnd.apple.mpegurl')!=='';
   if(isHls&&nativeHls){
-    v.src=s.url;v.play().catch(()=>overlay('Oynatmak için ▶ tuşuna bas',''));
-    clearTimeout(window._to);window._to=setTimeout(()=>{if(cur===c&&streamIdx===si&&v.readyState<2&&!v.error)fail('Yayın zaman aşımına uğradı.')},15000);
+    v.src=url;v.play().catch(()=>{if(tok===attempt)overlay('Oynatmak için ▶ tuşuna bas','')});
   }else if(isHls&&window.Hls&&Hls.isSupported()){
     hls=new Hls({maxBufferLength:20,manifestLoadingTimeOut:12000,levelLoadingTimeOut:12000,fragLoadingTimeOut:20000});
-    hls.on(Hls.Events.MANIFEST_PARSED,()=>v.play().catch(()=>overlay('Oynatmak için ▶ tuşuna bas','')));
+    hls.on(Hls.Events.MANIFEST_PARSED,()=>v.play().catch(()=>{if(tok===attempt)overlay('Oynatmak için ▶ tuşuna bas','')}));
     hls.on(Hls.Events.ERROR,(e,d)=>{
       if(!d.fatal)return;
       if(d.type===Hls.ErrorTypes.MEDIA_ERROR){hls.recoverMediaError();return}
-      fail(d.details==='manifestLoadError'||d.details==='manifestLoadTimeOut'?'Yayın sunucusuna ulaşılamadı (kapalı, ülke kısıtlı veya CORS engelli olabilir).':'Yayın oynatılamadı ('+d.details+').');
+      fail(tok,d.details==='manifestLoadError'||d.details==='manifestLoadTimeOut'?'Yayın sunucusuna ulaşılamadı (kapalı, ülke kısıtlı veya CORS engelli olabilir).':'Yayın oynatılamadı ('+d.details+').');
     });
-    hls.loadSource(s.url);hls.attachMedia(v);
+    hls.loadSource(url);hls.attachMedia(v);
   }else{
-    v.src=s.url;v.play().catch(()=>{});
+    v.src=url;v.play().catch(()=>{});
   }
+  clearTimeout(window._to);window._to=setTimeout(()=>{if(tok===attempt&&v.readyState<2)fail(tok,'Yayın zaman aşımına uğradı.')},15000);
 }
 
-function fail(msg){
+function fail(tok,msg){
+  if(tok!==attempt)return;attempt++;clearTimeout(window._to);
   if(cur&&streamIdx<cur.streams.length-1){overlay('Kaynak çalışmadı, sıradaki deneniyor…','');setTimeout(()=>play(curIdx,streamIdx+1),600);return}
-  overlay('Bu kanal şu an açılamıyor',msg+' Sonraki kanala geçebilirsin.');
+  if(cur)setHealth(cur.id,0);
+  overlay('Bu kanal şu an açılamıyor',msg+(cur&&httpOnly(cur)?' Bu kanal güvensiz (http) adres kullanıyor; iPhone bunu https üzerinden açamadı.':'')+' Sonraki kanala geçebilirsin.');
 }
 
-$('v').addEventListener('playing',()=>overlay(''));
-$('v').addEventListener('error',()=>{if(!hls&&cur){clearTimeout(window._to);fail('Yayın açılamadı (kapalı veya ülke kısıtlı olabilir).')}});
+$('v').addEventListener('playing',()=>{overlay('');clearTimeout(window._to);if(cur&&health[cur.id]!==1)setHealth(cur.id,1)});
+$('v').addEventListener('error',()=>{if(!hls&&cur&&$('v').getAttribute('src'))fail(attempt,'Yayın açılamadı (kapalı veya ülke kısıtlı olabilir).')});
 $('v').addEventListener('waiting',()=>{if(!$('v').paused)overlay('Arabelleğe alınıyor…','')});
 
 $('list').addEventListener('click',e=>{
@@ -322,7 +334,8 @@ document.addEventListener('keydown',e=>{
   if(e.key==='ArrowRight')step(1);else if(e.key==='ArrowLeft')step(-1);else if(e.key==='f'||e.key==='F')$('fs').click();
 });
 
-$('adult').checked=adult;
+$('adult').checked=adult;$('hideBad').checked=hideBad;
+$('hideBad').addEventListener('change',e=>{hideBad=e.target.checked;store.set('tv.hideBad',hideBad);applyFilter()});
 const setAdult=on=>{adult=on;store.set('tv.adult',on);$('adult').checked=on;const co=$('country').value,ca=$('cat').value;rebuild();fillSelects();$('country').value=co;if([...$('cat').options].some(o=>o.value===ca))$('cat').value=ca;applyFilter()};
 $('adult').addEventListener('change',e=>{if(e.target.checked){e.target.checked=false;$('ageDlg').classList.add('show');$('ageYes').focus()}else setAdult(false)});
 $('ageYes').onclick=()=>{$('ageDlg').classList.remove('show');setAdult(true)};
